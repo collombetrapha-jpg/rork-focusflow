@@ -43,46 +43,57 @@ const AI_RESPONSES: Record<string, string[]> = {
   ],
 };
 
-function generateAITasks(input: string): string[] {
+interface AITask {
+  title: string;
+  method: string;
+  duration: number;
+}
+
+function generateAITasks(input: string): AITask[] {
   const lower = input.toLowerCase();
   if (lower.includes('rapport') || lower.includes('rédaction') || lower.includes('mémoire')) {
     return [
-      `Rechercher les sources et références pour "${input}" (20 min)`,
-      'Rédiger le plan détaillé avec sous-parties (25 min)',
-      'Écrire la première section du contenu (30 min)',
-      'Relecture et correction orthographique (15 min)',
-      'Mise en forme et formatage final (10 min)',
+      { title: `Cartographie des sources pour "${input}"`, method: 'Deep Work — collecte ciblée et hiérarchisation des références fiables (académiques, primaires).', duration: 20 },
+      { title: 'Plan détaillé hiérarchisé', method: 'Méthode pyramidale : thèse, arguments principaux, sous-arguments avec preuves.', duration: 25 },
+      { title: 'Rédaction de l\'introduction et thèse', method: 'Time-boxing strict — phrase-clé puis dérouler en flux sans correction.', duration: 30 },
+      { title: 'Rédaction des sections principales', method: 'Deep Work bloc unique, sans relecture, focus sur le volume rédigé.', duration: 35 },
+      { title: 'Relecture et correction', method: 'Lecture inversée paragraphe par paragraphe pour repérer les erreurs.', duration: 20 },
+      { title: 'Mise en forme et bibliographie', method: 'Application du gabarit, citations, table des matières automatique.', duration: 15 },
     ];
   }
   if (lower.includes('code') || lower.includes('développ') || lower.includes('app') || lower.includes('react')) {
     return [
-      `Analyser les spécifications de "${input}" (15 min)`,
-      'Créer l\'architecture et les composants de base (25 min)',
-      'Implémenter la logique métier principale (30 min)',
-      'Écrire les tests unitaires (20 min)',
-      'Optimiser et refactoriser le code (15 min)',
+      { title: `Spécifications techniques de "${input}"`, method: 'Définir scope, contraintes, dépendances et critères d\'acceptation.', duration: 15 },
+      { title: 'Architecture et schéma de données', method: 'Diagramme des composants, flux de données et arborescence dossiers.', duration: 25 },
+      { title: 'Implémentation du cœur métier', method: 'Deep Work — code la logique principale sans interruption ni notification.', duration: 35 },
+      { title: 'Intégration UI et états', method: 'Connecter les composants visuels au state, gérer chargement et erreurs.', duration: 30 },
+      { title: 'Tests unitaires et edge cases', method: 'Couverture des cas limites, mocks et assertions sur chaque branche.', duration: 25 },
+      { title: 'Refactor et documentation', method: 'Nettoyage, extraction de hooks/utils, README et commentaires de fonction.', duration: 15 },
     ];
   }
   if (lower.includes('étud') || lower.includes('révision') || lower.includes('examen') || lower.includes('cours')) {
     return [
-      `Synthétiser les points clés de "${input}" (20 min)`,
-      'Créer des fiches de révision mnémotechniques (25 min)',
-      'Pratiquer avec des exercices ciblés (30 min)',
-      'Réviser les concepts difficiles identifiés (20 min)',
+      { title: `Synthèse active de "${input}"`, method: 'Lecture rapide puis reformulation à l\'écrit sans regarder le cours.', duration: 20 },
+      { title: 'Fiches mnémotechniques structurées', method: 'Cornell Method : mots-clés, résumé, questions auto-générées.', duration: 25 },
+      { title: 'Récupération espacée (active recall)', method: 'Auto-questionnement à blanc, identifier les zones floues.', duration: 25 },
+      { title: 'Exercices ciblés sur les zones faibles', method: 'Deep Work — entraînement intensif sur les concepts difficiles repérés.', duration: 30 },
+      { title: 'Carte mentale de connexion', method: 'Relier les notions entre elles pour ancrer la compréhension globale.', duration: 20 },
+      { title: 'Révision finale en conditions réelles', method: 'Simulation chronométrée type examen, sans notes.', duration: 30 },
     ];
   }
   return [
-    `Définir les objectifs précis de "${input}" (10 min)`,
-    'Décomposer en sous-tâches actionnables (15 min)',
-    'Exécuter la première sous-tâche prioritaire (25 min)',
-    'Vérifier l\'avancement et ajuster le plan (10 min)',
-    'Finaliser et documenter les résultats (15 min)',
+    { title: `Définir l\'objectif S.M.A.R.T. de "${input}"`, method: 'Spécifique, Mesurable, Atteignable, Réaliste, Temporel — par écrit.', duration: 10 },
+    { title: 'Décomposition en sous-tâches', method: 'Méthode WBS — découper jusqu\'à des actions réalisables en < 30 min.', duration: 15 },
+    { title: 'Priorisation Eisenhower', method: 'Classer chaque sous-tâche : urgent/important pour ordonnancer.', duration: 10 },
+    { title: 'Exécution de la sous-tâche prioritaire', method: 'Deep Work — bloc isolé, notifications coupées, mode strict activé.', duration: 30 },
+    { title: 'Revue d\'avancement et ajustement', method: 'Comparer prévu vs réalisé, identifier les blocages, replanifier.', duration: 10 },
+    { title: 'Finalisation et capitalisation', method: 'Documenter résultats, leçons apprises et prochaines étapes.', duration: 15 },
   ];
 }
 
 function CoachMode({ colors, isDark }: { colors: ReturnType<typeof useTheme>['colors']; isDark: boolean }) {
   const [input, setInput] = useState('');
-  const [generatedTasks, setGeneratedTasks] = useState<string[]>([]);
+  const [generatedTasks, setGeneratedTasks] = useState<AITask[]>([]);
   const [isGenerating, setIsGenerating] = useState(false);
   const dotAnims = [
     useRef(new Animated.Value(0)).current,
@@ -161,13 +172,21 @@ function CoachMode({ colors, isDark }: { colors: ReturnType<typeof useTheme>['co
 
         {generatedTasks.length > 0 && (
           <View style={styles.tasksResult}>
-            <Text style={[styles.tasksResultTitle, { color: colors.primary }]}>Plan d'action généré :</Text>
+            <Text style={[styles.tasksResultTitle, { color: colors.primary }]}>Plan d'action généré · 6 étapes</Text>
             {generatedTasks.map((task, i) => (
               <View key={i} style={[styles.taskResultItem, { backgroundColor: isDark ? 'rgba(45, 212, 191, 0.04)' : 'rgba(13, 148, 136, 0.04)', borderColor: isDark ? 'rgba(45, 212, 191, 0.08)' : 'rgba(13, 148, 136, 0.06)' }]}>
                 <View style={[styles.taskResultNum, { backgroundColor: colors.primary }]}>
                   <Text style={styles.taskResultNumText}>{i + 1}</Text>
                 </View>
-                <Text style={[styles.taskResultText, { color: colors.text }]}>{task}</Text>
+                <View style={{ flex: 1 }}>
+                  <View style={styles.taskResultHeaderRow}>
+                    <Text style={[styles.taskResultText, { color: colors.text }]} numberOfLines={2}>{task.title}</Text>
+                    <View style={[styles.durationPill, { backgroundColor: isDark ? 'rgba(45, 212, 191, 0.12)' : 'rgba(13, 148, 136, 0.1)' }]}>
+                      <Text style={[styles.durationPillText, { color: colors.primary }]}>{task.duration}m</Text>
+                    </View>
+                  </View>
+                  <Text style={[styles.taskMethodText, { color: colors.textSecondary }]}>{task.method}</Text>
+                </View>
               </View>
             ))}
           </View>
@@ -495,7 +514,11 @@ const styles = StyleSheet.create({
   taskResultItem: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, padding: 14, borderRadius: 12, borderWidth: 1 },
   taskResultNum: { width: 24, height: 24, borderRadius: 12, justifyContent: 'center', alignItems: 'center' },
   taskResultNumText: { fontSize: 12, fontWeight: '700' as const, color: '#050B14' },
-  taskResultText: { flex: 1, fontSize: 14, lineHeight: 20, fontWeight: '500' as const },
+  taskResultText: { flex: 1, fontSize: 14, lineHeight: 20, fontWeight: '600' as const },
+  taskResultHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 },
+  taskMethodText: { fontSize: 12, lineHeight: 17, fontWeight: '400' as const },
+  durationPill: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8 },
+  durationPillText: { fontSize: 11, fontWeight: '700' as const },
 
   pomodoroContainer: { marginBottom: 20, gap: 24 },
   timerSection: { alignItems: 'center', paddingTop: 10 },

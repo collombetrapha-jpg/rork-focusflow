@@ -216,7 +216,7 @@ export default function PaywallScreen() {
 
   const showTrialToggle = selectedPlan === 'annual';
   const rcMonthlyPrice = formatRCPrice(monthlyPkg);
-  const monthlyPriceLabel = rcMonthlyPrice ? `${rcMonthlyPrice}/mois` : '4,99 €/mois';
+  const monthlyPriceLabel = rcMonthlyPrice ? `${rcMonthlyPrice}/mois` : '5,99 €/mois';
 
   const displayPlans: Plan[] = useMemo(() => [
     PLANS[0],
