@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
@@ -7,6 +7,8 @@ import {
   ScrollView,
   Animated,
   Dimensions,
+  Alert,
+  Platform,
 } from 'react-native';
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -14,10 +16,17 @@ import { X, Check, Crown, Zap, Brain, Shield, Sparkles, ListChecks } from 'lucid
 import { useApp } from '@/lib/appContext';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useQuery, useMutation } from '@tanstack/react-query';
+import { fetchOfferings, purchasePackage, restorePurchases, isEntitledPro, MONTHLY_5_PACKAGE_KEY, type PurchasesPackage } from '@/lib/purchases';
 
 const { width } = Dimensions.get('window');
 
 type PlanId = 'weekly' | 'monthly' | 'annual';
+
+function formatRCPrice(pkg: PurchasesPackage | undefined): string | null {
+  if (!pkg) return null;
+  return pkg.product.priceString ?? null;
+}
 
 interface Plan {
   id: PlanId;
@@ -86,10 +95,9 @@ function ConfettiParticle({ delay, x }: { delay: number; x: number }) {
 export default function PaywallScreen() {
   const insets = useSafeAreaInsets();
   const { activatePremium, isPremium } = useApp();
-  const [selectedPlan, setSelectedPlan] = useState<PlanId>('annual');
+  const [selectedPlan, setSelectedPlan] = useState<PlanId>('monthly');
   const [trialEnabled, setTrialEnabled] = useState(false);
   const [showConfetti, setShowConfetti] = useState(false);
-  const [purchasing, setPurchasing] = useState(false);
   const scaleAnim = useRef(new Animated.Value(1)).current;
   const floatAnim = useRef(new Animated.Value(0)).current;
 
@@ -102,25 +110,86 @@ export default function PaywallScreen() {
     ).start();
   }, []);
 
-  const handlePurchase = async () => {
-    setPurchasing(true);
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-    Animated.sequence([
-      Animated.timing(scaleAnim, { toValue: 0.95, duration: 100, useNativeDriver: true }),
-      Animated.timing(scaleAnim, { toValue: 1, duration: 100, useNativeDriver: true }),
-    ]).start();
-    await new Promise((resolve) => setTimeout(resolve, 1200));
-    await activatePremium();
-    setShowConfetti(true);
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    setTimeout(() => {
-      router.replace('/');
-    }, 1200);
-    setPurchasing(false);
+  const offeringQuery = useQuery({
+    queryKey: ['rc', 'current-offering'],
+    queryFn: async () => await fetchOfferings(),
+    staleTime: 1000 * 60 * 5,
+  });
+
+  const monthlyPkg = useMemo(() => {
+    const offering = offeringQuery.data;
+    if (!offering) return undefined;
+    return (
+      offering.availablePackages.find((p) => p.identifier === MONTHLY_5_PACKAGE_KEY) ??
+      offering.availablePackages.find((p) => p.packageType === 'MONTHLY')
+    );
+  }, [offeringQuery.data]);
+
+  const purchaseMutation = useMutation({
+    mutationFn: async () => {
+      if (!monthlyPkg) throw new Error('Abonnement indisponible');
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+      Animated.sequence([
+        Animated.timing(scaleAnim, { toValue: 0.95, duration: 100, useNativeDriver: true }),
+        Animated.timing(scaleAnim, { toValue: 1, duration: 100, useNativeDriver: true }),
+      ]).start();
+      const info = await purchasePackage(monthlyPkg);
+      if (!isEntitledPro(info)) throw new Error('Achat non activé');
+      return info;
+    },
+    onSuccess: async () => {
+      await activatePremium();
+      setShowConfetti(true);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      setTimeout(() => {
+        router.replace('/');
+      }, 1200);
+    },
+    onError: (err: unknown) => {
+      const e = err as { userCancelled?: boolean; message?: string };
+      if (e?.userCancelled) return;
+      console.log('[Paywall] purchase error:', err);
+      Alert.alert('Achat impossible', e?.message ?? 'Une erreur est survenue.');
+    },
+  });
+
+  const restoreMutation = useMutation({
+    mutationFn: async () => {
+      const info = await restorePurchases();
+      return info;
+    },
+    onSuccess: async (info) => {
+      if (isEntitledPro(info)) {
+        await activatePremium();
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        Alert.alert('Restauration', 'Votre abonnement Pro a été restauré.');
+        router.replace('/');
+      } else {
+        Alert.alert('Restauration', 'Aucun achat actif à restaurer.');
+      }
+    },
+    onError: (err: unknown) => {
+      const e = err as { message?: string };
+      Alert.alert('Restauration', e?.message ?? 'Impossible de restaurer les achats.');
+    },
+  });
+
+  const purchasing = purchaseMutation.isPending;
+
+  const handlePurchase = () => {
+    if (!monthlyPkg) {
+      Alert.alert('Indisponible', 'L\'abonnement mensuel est temporairement indisponible.');
+      return;
+    }
+    purchaseMutation.mutate();
   };
 
   const handleSkip = () => {
     router.replace('/');
+  };
+
+  const handleRestore = () => {
+    restoreMutation.mutate();
   };
 
   if (isPremium && !showConfetti) {
@@ -145,8 +214,24 @@ export default function PaywallScreen() {
     x: Math.random() * width,
   }));
 
-  const currentPlan = PLANS.find(p => p.id === selectedPlan);
   const showTrialToggle = selectedPlan === 'annual';
+  const rcMonthlyPrice = formatRCPrice(monthlyPkg);
+  const monthlyPriceLabel = rcMonthlyPrice ? `${rcMonthlyPrice}/mois` : '4,99 €/mois';
+
+  const displayPlans: Plan[] = useMemo(() => [
+    PLANS[0],
+    {
+      id: 'monthly',
+      label: 'Mensuel',
+      price: monthlyPriceLabel,
+      period: '/mois',
+      trialPrice: monthlyPriceLabel,
+      trialLabel: 'Facturé chaque mois',
+      badge: 'POPULAIRE',
+      highlighted: true,
+    },
+    PLANS[1],
+  ], [monthlyPriceLabel]);
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
@@ -164,8 +249,8 @@ export default function PaywallScreen() {
         <TouchableOpacity style={styles.closeBtn} onPress={handleSkip}>
           <X size={22} color="rgba(255,255,255,0.6)" />
         </TouchableOpacity>
-        <TouchableOpacity onPress={handleSkip}>
-          <Text style={styles.restoreLink}>Déjà acheté ?</Text>
+        <TouchableOpacity onPress={handleRestore} disabled={restoreMutation.isPending}>
+          <Text style={styles.restoreLink}>{restoreMutation.isPending ? 'Restauration...' : 'Restaurer'}</Text>
         </TouchableOpacity>
       </View>
 
@@ -209,7 +294,7 @@ export default function PaywallScreen() {
         </View>
 
         <View style={styles.plans}>
-          {PLANS.map((plan) => {
+          {displayPlans.map((plan) => {
             const isSelected = selectedPlan === plan.id;
             return (
               <TouchableOpacity
